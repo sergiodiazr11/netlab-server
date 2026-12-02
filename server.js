@@ -86,6 +86,14 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Estudiante pide ayuda al docente
+  socket.on('raise-hand', ({ studentName, pcName }) => {
+    const teacherId = rooms[socket.roomCode];
+    if (teacherId) {
+      io.to(teacherId).emit('student-raise-hand', { id: socket.id, studentName, pcName });
+    }
+  });
+  
   socket.on('disconnect', () => {
     if (socket.isTeacher && socket.roomCode) {
       io.to(socket.roomCode).emit('room-closed');
