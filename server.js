@@ -19,10 +19,9 @@ io.on('connection', (socket) => {
     socket.join(roomCode);
     socket.roomCode = roomCode;
     socket.isTeacher = true;
-    console.log(`Sala creada: ${roomCode}`);
   });
 
-  socket.on('join-room', ({ roomCode, studentName, pcName }) => {
+  socket.on('join-room', ({ roomCode, studentName, pcName, sysInfo }) => {
     const teacherId = rooms[roomCode];
     if (!teacherId) {
       socket.emit('join-error', 'Código de sala inválido o el docente aún no inicia.');
@@ -30,19 +29,22 @@ io.on('connection', (socket) => {
     }
     socket.join(roomCode);
     socket.roomCode = roomCode;
+    socket.studentName = studentName;
 
     io.to(teacherId).emit('student-joined', {
       id: socket.id,
       studentName,
-      pcName
+      pcName,
+      sysInfo
     });
     socket.emit('join-success', roomCode);
   });
 
-  socket.on('screen-frame', (base64Img) => {
+  // Pantalla + Telemetría completa (CPU, RAM, Disco, Apps abiertas)
+  socket.on('screen-frame', (payload) => {
     const teacherId = rooms[socket.roomCode];
     if (teacherId) {
-      io.to(teacherId).emit('student-screen', { id: socket.id, image: base64Img });
+      io.to(teacherId).emit('student-screen', { id: socket.id, ...payload });
     }
   });
 
@@ -53,8 +55,35 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Comandos del Docente -> Estudiante
   socket.on('teacher-command', ({ targetId, command, payload }) => {
     io.to(targetId).emit('execute-command', { command, payload });
+  });
+
+  // CHAT GENERAL (Toda la sala)
+  socket.on('chat-general', ({ sender, role, text }) => {
+    if (socket.roomCode) {
+      io.to(socket.roomCode).emit('chat-general-msg', {
+        sender,
+        role,
+        text,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+    }
+  });
+
+  // CHAT PRIVADO (Docente <-> Estudiante específico)
+  socket.on('chat-private', ({ targetId, sender, role, text }) => {
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const teacherId = rooms[socket.roomCode];
+
+    if (role === 'teacher' && targetId) {
+      io.to(targetId).emit('chat-private-msg', { peerId: teacherId, sender, role, text, time });
+      socket.emit('chat-private-msg', { peerId: targetId, sender, role, text, time });
+    } else if (role === 'student' && teacherId) {
+      io.to(teacherId).emit('chat-private-msg', { peerId: socket.id, sender, role, text, time });
+      socket.emit('chat-private-msg', { peerId: teacherId, sender, role, text, time });
+    }
   });
 
   socket.on('disconnect', () => {
