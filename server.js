@@ -3,7 +3,7 @@ const { Server } = require('socket.io');
 
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('NetLab-Control Relay Server v2.5 Activo');
+  res.end('NetLab-Control Relay Server v2.6 Activo');
 });
 
 const io = new Server(server, {
@@ -11,20 +11,20 @@ const io = new Server(server, {
   maxHttpBufferSize: 1e7
 });
 
-const rooms = {}; // { roomCode: { teacherId, labName } }
+const rooms = {}; // { roomCode: { teacherId, labName, teacherName } }
 
 io.on('connection', (socket) => {
-  // Docente crea o activa una sala
-  socket.on('create-room', ({ roomCode, labName }) => {
-    const code = typeof roomCode === 'string' ? roomCode : roomCode.roomCode;
-    const name = typeof roomCode === 'object' && roomCode.labName ? roomCode.labName : (labName || code);
-    rooms[code] = { teacherId: socket.id, labName: name };
-    socket.join(code);
-    socket.roomCode = code;
+  socket.on('create-room', ({ roomCode, labName, teacherName }) => {
+    rooms[roomCode] = {
+      teacherId: socket.id,
+      labName: labName || roomCode,
+      teacherName: teacherName || 'Docente'
+    };
+    socket.join(roomCode);
+    socket.roomCode = roomCode;
     socket.isTeacher = true;
   });
 
-  // Estudiante se une a una sala
   socket.on('join-room', ({ roomCode, studentName, pcName, sysInfo }) => {
     const room = rooms[roomCode];
     if (!room) {
@@ -43,10 +43,13 @@ io.on('connection', (socket) => {
       joinedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     });
 
-    socket.emit('join-success', { roomCode, labName: room.labName });
+    socket.emit('join-success', {
+      roomCode,
+      labName: room.labName,
+      teacherName: room.teacherName
+    });
   });
 
-  // Pantalla + Telemetría del Estudiante -> Docente
   socket.on('screen-frame', (payload) => {
     const room = rooms[socket.roomCode];
     if (room) {
@@ -54,7 +57,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Proyector: Pantalla del Docente + Pizarra -> Todos los Estudiantes
   socket.on('teacher-broadcast-frame', (payload) => {
     if (socket.isTeacher && socket.roomCode) {
       socket.to(socket.roomCode).emit('teacher-screen-stream', payload);
@@ -67,7 +69,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Privacidad: Solicitud y respuesta de Cámara Web
   socket.on('request-webcam', ({ targetId }) => {
     io.to(targetId).emit('webcam-permission-request');
   });
@@ -90,7 +91,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Canal de Voz del Aula (Audio en tiempo real con soberanía individual)
   socket.on('voice-chunk', ({ sender, role, audio }) => {
     if (socket.roomCode) {
       socket.to(socket.roomCode).emit('voice-stream', {
@@ -109,12 +109,10 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Comandos del Docente -> Estudiante
   socket.on('teacher-command', ({ targetId, command, payload }) => {
     io.to(targetId).emit('execute-command', { command, payload });
   });
 
-  // Estudiante solicita ayuda
   socket.on('raise-hand', ({ studentName, pcName }) => {
     const room = rooms[socket.roomCode];
     if (room) {
@@ -122,7 +120,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Chat General
   socket.on('chat-general', ({ sender, role, text }) => {
     if (socket.roomCode) {
       io.to(socket.roomCode).emit('chat-general-msg', {
@@ -134,7 +131,6 @@ io.on('connection', (socket) => {
     }
   });
 
-  // Chat Privado 1 a 1
   socket.on('chat-private', ({ targetId, sender, role, text }) => {
     const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const room = rooms[socket.roomCode];
@@ -160,4 +156,4 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`NetLab Relay Server v2.5 corriendo en puerto ${PORT}`));
+server.listen(PORT, () => console.log(`NetLab Relay Server v2.6 corriendo en puerto ${PORT}`));
